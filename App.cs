@@ -16,7 +16,7 @@ using Microsoft.Win32;
 using System.Windows.Input;
 using System.Runtime.InteropServices;
 [assembly: AssemblyProduct("PatentCheck 专利质检助手")]
-[assembly: AssemblyVersion("1.2.1.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
 [assembly: AssemblyCompany("ravenzeng")]
 [assembly: AssemblyCopyright("© ravenzeng")]
 namespace PatentCheck{
@@ -64,10 +64,10 @@ public partial class App{
         Btn("Word").Click+=(a,b)=>ReadWord();
         Btn("Paste").Click+=(a,b)=>Paste();
         Btn("Example").Click+=(a,b)=>Sample();
-        BindWords();
+        BindWords();BindPolicy();
         Btn("Claims").Click+=(a,b)=>Check(true);
         Btn("Spec").Click+=(a,b)=>Check(false);
-        Btn("Help").Click+=(a,b)=>Msg("PatentCheck 1.2.1   ·   开发者 ravenzeng\n\n优先读取每节页眉，不限定各部分的排列顺序。无有效页眉时按正文推断。检查说明书时同时统计摘要，标点、英文字母和数字逐个计入，空白和独立标题不计。\n\n先选择来源，再点“检查权利要求”或“检查说明书”。\n\n读取当前 Word 支持未保存正文。重新检查会读取当前活动文档，请保持同一文件处于活动状态。导入文件按磁盘版本重新读取。粘贴片段可手动指定类型。\n\n支持 .docx 和 UTF-8 文本，批量选择时对各文件分别检查，使用下拉框切换。双击结果或点定位可在已打开的同一 Word 文档中选中原文。单击查看上下文。导出会包含原句，请妥善保存。\n\n点检查来源右侧的“禁用词汇表”，再选择“权利要求词汇表”或“说明书词汇表”，即可搜索、添加、编辑或删除词条。点“保存并返回”后生效。词库按权要、说明书分开保存。重点是检查优先级，命中不代表一定违规。常规插入、删除修订按修改后正文读取。复杂编号、跨段修订、图像、公式、脚注及文本框请另行核对。程序不判断实质充分公开。\n\n词库位置  "+Config.Folder);
+        Btn("Help").Click+=(a,b)=>Msg("PatentCheck 1.4   ·   开发者 ravenzeng\n\n内部质检稿允许保留批注和修订。客户确认稿列为复核，正式递交稿列为重点。请导入保存的 DOCX 核对文档属性。\n\n“检查设置”可更改篇幅提醒和部分规则，填 0 可关闭相应阈值。申请类型不确定时可手动指定。\n\n浅蓝色“待核”表示存在简称、词语边界或指代不确定，可对照原句复核。橙色“复核”表示存在疑似问题。\n\n优先读取每节页眉，不限定各部分的排列顺序。无有效页眉时按正文推断。检查说明书时同时统计摘要，标点、英文字母和数字逐个计入，空白和独立标题不计。\n\n先选择来源，再点“检查权利要求”或“检查说明书”。\n\n读取当前 Word 支持未保存正文。重新检查会读取当前活动文档，请保持同一文件处于活动状态。导入文件按磁盘版本重新读取。粘贴片段可手动指定类型。\n\n支持 .docx 和 UTF-8 文本，批量选择时对各文件分别检查，使用下拉框切换。双击结果或点定位可在已打开的同一 Word 文档中选中原文。单击查看上下文。导出会包含原句，请妥善保存。\n\n点检查来源右侧的“禁用词汇表”，再选择“权利要求词汇表”或“说明书词汇表”，即可搜索、添加、编辑或删除词条。点“保存并返回”后生效。词库按权要、说明书分开保存。重点是检查优先级，命中不代表一定违规。常规插入、删除修订按修改后正文读取。复杂编号、跨段修订、图像、公式、脚注及文本框请另行核对。程序不判断实质充分公开。\n\n词库位置  "+Config.Folder);
         Btn("Export").Click+=(a,b)=>Export();
         Btn("Ignore").Click+=(a,b)=>{var f=List.SelectedItem as Finding;if(f!=null){ignored.Add(f);Filter();}};
         Btn("Locate").Click+=(a,b)=>Locate();
@@ -80,7 +80,7 @@ public partial class App{
         w.PreviewDrop+=(a,b)=>{if(!busy&&editor==null&&b.Data.GetDataPresent(DataFormats.FileDrop)){b.Handled=true;Open((string[])b.Data.GetData(DataFormats.FileDrop));}};
         w.Loaded+=(a,b)=>{
             try{cfg=Config.Load();}catch(Exception ex){Msg("本地词库读取失败，暂用默认词库。"+ex.Message);}
-            if(command.Length>0)Open(command);};
+            RefreshPolicy();if(command.Length>0)Open(command);};
         Display();
     }
     void Msg(string s){MessageBox.Show(w,s,"PatentCheck",MessageBoxButton.OK,MessageBoxImage.Information);}
@@ -146,8 +146,9 @@ public partial class App{
         if(selected.Count>0){List.SelectedIndex=0;List.ScrollIntoView(selected[0]);}
         Evidence();
         bool error=r!=null&&r.Notes.Any(x=>x.StartsWith("检查未完成"));
-        T("Count").Text=r==null?"检查结果":r.Title+"   ·   "+(error?"未完成":rows.Count+" 条     重点 "+rows.Count(v=>v.Severity==0)+"    复核 "+rows.Count(v=>v.Severity==1)+"    提示 "+rows.Count(v=>v.Severity==2));
-        T("AbstractCount").Text=r!=null&&!r.IsClaim&&!error?r.AbstractStatus:"";
+        T("Count").Text=r==null?"检查结果":r.Title+"   ·   "+(error?"未完成":rows.Count+" 条   重点 "+rows.Count(v=>v.Severity==0)+"  复核 "+rows.Count(v=>v.Severity==1)+"  提示 "+rows.Count(v=>v.Severity==2)+"  待核 "+rows.Count(v=>v.Severity==3));
+        T("AbstractCount").Text=r==null||error?"":r.Profile+"   ·   "+(r.IsClaim?r.Blocks.Count+" 项 / "+r.ClaimLength+" 字":r.AbstractStatus);
+        T("AbstractCount").ToolTip=T("AbstractCount").Text;
         T("AbstractCount").Foreground=r!=null&&r.AbstractLength>300?Brushes.Firebrick:Brushes.Teal;
         T("EmptyTitle").Text=r==null?(docs.Count==0?"从一份申请文件开始":"已载入 "+docs.Count+" 份文档"):error?"未完成检查":rows.Count>0?"当前筛选无结果":"没有待处理的命中项";
         T("EmptyTip").Text=r==null?(docs.Count==0?"支持拖入多份 DOCX 或 TXT，每份文件单独检查。也可以先载入示例。":"点击右上方的“检查权利要求”或“检查说明书”开始。"):error?string.Join(" ",r.Notes):"请结合原文复核。离线规则无法判断全部语义和附图内容。";
@@ -158,7 +159,7 @@ public partial class App{
         var box=C<RichTextBox>("Evidence");
         box.Document.Blocks.Clear();box.Document.PagePadding=new Thickness(2);
         Btn("Ignore").IsEnabled=f!=null;
-        Btn("Locate").IsEnabled=f!=null&&Now!=null&&(Now.Doc.WordName!=null||Now.Doc.Path!=null&&Now.Doc.Path.EndsWith(".docx",StringComparison.OrdinalIgnoreCase));
+        Btn("Locate").IsEnabled=f!=null&&f.P.Index>0&&Now!=null&&(Now.Doc.WordName!=null||Now.Doc.Path!=null&&Now.Doc.Path.EndsWith(".docx",StringComparison.OrdinalIgnoreCase));
         T("Detail").Text=f==null?"选择结果查看原文。检查不会修改或保存源文件。":f.Detail;
         if(f==null)return;
         var line=new Paragraph{Margin=new Thickness(2)};
@@ -166,7 +167,7 @@ public partial class App{
         int left=Math.Max(0,at-95),end=Math.Min(s.Length,at+len+145);
         line.Inlines.Add(new Bold(new Run(f.Location+"    ")));
         line.Inlines.Add(new Run(s.Substring(left,at-left)));
-        line.Inlines.Add(new Run(s.Substring(at,len)){Background=Brushes.Khaki});
+        line.Inlines.Add(new Run(s.Substring(at,len)){Background=f.Severity==3?new SolidColorBrush(Color.FromRgb(218,237,253)):Brushes.Khaki});
         line.Inlines.Add(new Run(s.Substring(at+len,end-at-len)));
         box.Document.Blocks.Add(line);
         if(f.Other!=null)box.Document.Blocks.Add(new Paragraph(new Run("对照  "+f.Other.Place+"    "+f.Other.Full)){Margin=new Thickness(2)});
@@ -206,7 +207,7 @@ public partial class App{
         if(save.ShowDialog(w)!=true)return;
         try{
             if(docs.Any(x=>String.Equals(x.Path??x.WordName,save.FileName,StringComparison.OrdinalIgnoreCase)))throw new Exception("请选择不同于原件的文件名。");
-            var text=new StringBuilder("PatentCheck  本地规则检查  "+DateTime.Now+"\r\n含原文，请妥善保管。检查未覆盖图像及完整语义。\r\n");
+            var text=new StringBuilder("PatentCheck 1.4  本地规则检查  "+DateTime.Now+"\r\n含原文，请妥善保管。检查未覆盖图像及完整语义。\r\n");
             foreach(var r in checks){
                 text.AppendLine("\r\n"+r.Doc.Name+"   "+r.Title+"   待处理 "+r.Items.Count(x=>!ignored.Contains(x))+" 条   "+string.Join("，",r.Notes));
                 foreach(var f in r.Items.Where(i=>!ignored.Contains(i))){
@@ -260,10 +261,35 @@ public partial class App{
         Btn("Rules").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(page!=1||B("SpecTab").Content.ToString()!="说明书词汇表"||B("ClaimsTab").Content.ToString()!="权利要求词汇表")throw new Exception("Wrong tabs");
         Back();
+        var input=Source.Paste("1.一种驱动装置，其特征在于，包括第一电机、第二电机以及支架。\n2.根据权利要求1所述的驱动装置，其特征在于，所述电机固定安装于所述支架。\n3.根据权利要求1所述的驱动装置，其特征在于，所述第三电机与所述第一电机同轴设置。\n4.根据权利要求1所述的驱动装置，其特征在于，所述支架的侧璧设有导向槽。",1);
+        input.Name="质检示例 · 驱动装置";
+        Load(new List<Source>{input});checks.Add(Review.Run(input,true,new Config()));Display();
+        List.SelectedItem=Now.Items.First(f=>f.Severity==3);
+        Render(Path.Combine(folder,"review.png"),1040,685);
+        Level.SelectedIndex=4;
+        if(List.Items.Count!=1||((Finding)List.SelectedItem).Level!="待核")throw new Exception("Filter");
+        TypeBox.SelectedIndex=2;ModeBox.SelectedIndex=2;
+        if(checks.Count!=0||cfg.Settings.Type!=2||cfg.Settings.Mode!=2||Btn("Export").IsEnabled)throw new Exception("Policy reset");
+        var pop=new Window{Resources=w.Resources};
+        var grid=BuildOptions(pop);
+        RenderGrid(grid,Path.Combine(folder,"settings.png"),625,522);
+        var panel=(StackPanel)((ScrollViewer)grid.Children[0]).Content;
+        var limits=(System.Windows.Controls.Primitives.UniformGrid)panel.Children[2];
+        var entry=(TextBox)((StackPanel)limits.Children[1]).Children[1];
+        var ok=(Button)((DockPanel)grid.Children[1]).Children[0];
+        entry.Text="-2";ok.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(cfg.Settings.FirstLimit!=450)throw new Exception("validation");
+        entry.Text="480";ok.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var persisted=Config.Load();
+        if(persisted.Settings.FirstLimit!=480||persisted.Settings.Type!=2||persisted.Settings.Mode!=2||!persisted.Claims.Strong.Contains("权要独立测试"))throw new Exception("Settings UI save");
+        Console.WriteLine("PASS settings change, validation and persistence");
         Console.WriteLine("PASS vocabulary UI search, batch, edit, undo, save, reload, two tabs");
     }
     void Render(string target,int width,int height){
-        var g=C<Grid>("Root");g.Measure(new Size(width,height));g.Arrange(new Rect(0,0,width,height));g.UpdateLayout();
+        RenderGrid(C<Grid>("Root"),target,width,height);
+    }
+    void RenderGrid(Grid g,string target,int width,int height){
+        g.Measure(new Size(width,height));g.Arrange(new Rect(0,0,width,height));g.UpdateLayout();
         var bmp=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);bmp.Render(g);
         var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bmp));using(var fs=File.Create(target))png.Save(fs);
     }
@@ -271,10 +297,3 @@ public partial class App{
 #endif
 }
 }
-
-
-
-
-
-
-

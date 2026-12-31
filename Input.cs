@@ -11,6 +11,7 @@ using System.Text.RegularExpressions;
 
 namespace PatentCheck {
 public class Para {
+    public bool HasObject;
     public string Text, Area="说明书", Prefix="", Num="";
     public int Index, Claim, Section, HeaderKind, InParagraph;
     public string Place {get{return (Claim>0?"权"+Claim:Area)+(Num==""?" · 段"+Index:" "+Num);}}
@@ -32,7 +33,7 @@ public partial class Source {
         Lines.Add(new Para{Text=v,Index=Lines.Count+1,Prefix=pre});
     }
     void Validate(){
-        if(!Lines.Any(p=>!String.IsNullOrWhiteSpace(p.Text)))throw new Exception("没有可读取的正文，请检查文档是否为扫描件或空文档。");
+        if(!Lines.Any(p=>p.HeaderKind==4||!String.IsNullOrWhiteSpace(p.Text)))throw new Exception("没有可读取的正文，请检查文档是否为扫描件或空文档。");
         if(Lines.Count>30000||Lines.Sum(p=>p.Text.Length)>1500000||Lines.Any(p=>p.Text.Length>120000))throw new Exception("文档过长，请分段粘贴检查。");
     }
     static XDocument LoadXml(Stream stream){
@@ -110,12 +111,14 @@ public partial class Source {
                 }else if(val(lvl,"numFmt")!="bullet")s.UncertainLists=true;
             }
             s.Add(b.ToString(),pre);
+            s.Lines.Last().HasObject=p.Descendants().Any(e=>e.Name.LocalName=="drawing"||e.Name.LocalName=="object"||e.Name.LocalName=="pict"||e.Name.LocalName=="oMath");
             var section=pp==null?null:pp.Element(w+"sectPr");
             if(section!=null&&!p.Ancestors(w+"tbl").Any())
                 ends.Add(new KeyValuePair<int,XElement>(s.Lines.Count,section));
         }
         ends.Add(new KeyValuePair<int,XElement>(s.Lines.Count,body.Element(w+"sectPr")));
         s.AssignHeaders(ends,part,w);
+        s.ReadAudit(root,part,w);
         s.Validate();return s;
     }
     public static Source FromWord(object doc){
@@ -153,4 +156,3 @@ public partial class Source {
     }
 }
 }
-

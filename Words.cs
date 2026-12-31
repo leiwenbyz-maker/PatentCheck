@@ -125,7 +125,7 @@ public partial class App{
             tabs[i].BorderBrush=i==page?Brushes.White:Brushes.SlateGray;
         }
         Pattern.IsChecked=Active.Patterns;
-        Label("PatternText").Text=page==0?"检查引用说明书或附图的句式":"检查权项编号、联系方式、身份标识、路径、密钥、草稿标记及背景文献号";
+        Label("PatternText").Text=page==0?"检查引用说明书或附图的句式，以及疑似错字和重复表达":"检查权项编号、联系方式、身份标识、路径、密钥、草稿标记及背景文献号";
         Search.Text=key;FilterBox.SelectedIndex=0;
         ClearEdit();refreshing=false;RefreshWords();
         if(key!="")SelectRow(Active.Rows.FirstOrDefault(x=>String.Equals(x.Value,key,StringComparison.OrdinalIgnoreCase)));
@@ -214,7 +214,7 @@ public partial class App{
         if(history.Count==0){HideWords();return;}
         applying=true;
         try{
-            var next=new Config{Claims=tables[0].ToLexicon(),Spec=tables[1].ToLexicon()};
+            var next=new Config{Settings=cfg.Settings,Claims=tables[0].ToLexicon(),Spec=tables[1].ToLexicon()};
             next.Save();cfg=next;
         }catch(Exception e){Notice("保存失败。"+e.Message,true);return;}
         finally{applying=false;}
@@ -224,4 +224,3 @@ public partial class App{
     }
 }
 }
-

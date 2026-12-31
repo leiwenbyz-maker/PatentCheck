@@ -115,7 +115,7 @@ public partial class Source {
             int start=0;
             string[] fields=p.Text.Split('\v','\n','\r');
             foreach(var text in fields){
-                yield return new Para{Index=p.Index,Section=p.Section,HeaderKind=p.HeaderKind,
+                yield return new Para{HasObject=p.HasObject,Index=p.Index,Section=p.Section,HeaderKind=p.HeaderKind,
                     Prefix=start==0?p.Prefix:"",Text=text,InParagraph=start};
                 start+=text.Length+1;
             }

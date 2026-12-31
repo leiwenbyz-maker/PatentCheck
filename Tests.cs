@@ -6,7 +6,7 @@ using System.IO.Compression;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 namespace PatentCheck {
-public class Tests{
+public partial class Tests{
     static int n=0,failed=0;
     static void Assert(bool pass,string name){n++;Console.WriteLine((pass?"PASS ":"FAIL ")+name);if(!pass)failed++;}
     static Review C(string txt){return Review.Run(Source.Paste(txt,0),true,new Config());}
@@ -59,7 +59,7 @@ public class Tests{
             string number=@"<w:flat xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main'><w:document><w:body><w:p><w:pPr><w:numPr><w:numId w:val='5'/></w:numPr></w:pPr><w:r><w:t>一种方法，获取信号。</w:t></w:r></w:p><w:p><w:pPr><w:numPr><w:numId w:val='5'/></w:numPr></w:pPr><w:r><w:t>根据权利要求1所述的方法，存储所述信号。</w:t></w:r></w:p></w:body></w:document><w:numbering><w:abstractNum w:abstractNumId='3'><w:lvl w:ilvl='0'><w:start w:val='1'/><w:numFmt w:val='decimal'/><w:lvlText w:val='%1.'/></w:lvl></w:abstractNum><w:num w:numId='5'><w:abstractNumId w:val='3'/></w:num></w:numbering></w:flat>";
             var numbered=Review.Run(Source.Flat(number),true,new Config());
             Assert(numbered.Blocks.Count==2&&numbered.Items.Count==0,"Word list numbering");
-            SectionTests(loc);
+            Extra();SectionTests(loc);V14(loc);
             var app=new App(new string[0]);app.Inspect(Path.Combine(dir,"render.png"));
             Assert(File.Exists(Path.Combine(dir,"render.png")),"WPF render");
             if(Environment.GetEnvironmentVariable("PATENT_WORD_TEST")=="1")Word(loc);
@@ -67,6 +67,61 @@ public class Tests{
             Environment.ExitCode=failed;
         }catch(Exception ex){Console.WriteLine(ex.ToString());Environment.ExitCode=2;}
     }
+    static List<Finding> Basis(string s){return C(s).Items.Where(t=>t.Topic=="引用基础").ToList();}
+    static void Extra(){
+        string one="1.一种方法，获取候选指令，";
+        string mech="1.一种装置，包括壳体、转轴和固定座，";
+        Assert(!Basis(one+"所述候选指令关联生成时的约束。").Any(),"association verb with prior term");
+        var absent=Basis("1.一种方法，所述候选指令关联生成时的约束。");
+        Assert(absent.Count==1&&absent[0].Key=="所述候选指令"&&absent[0].Severity==1,"association verb missing");
+        Assert(!Basis("1.一种方法，建立关联关系，基于所述关联关系确定结果。").Any(),"association as noun");
+        Assert(!Basis("1.一种方法，获取候选指令关联标识，所述候选指令关联标识用于查表。").Any(),"compound with association");
+        var unclear=Basis(one+"所述候选指令关联标识用于查表。");
+        Assert(unclear.Count==1&&unclear[0].Severity==3&&unclear[0].Key=="所述候选指令关联标识","longer association term pending");
+        Assert(!Basis(one+"所述候选指令与模型标识相关联。").Any(),"related to");
+        Assert(!Basis(one+"所述候选指令关联所述候选指令。").Any(),"nested terms");
+        Assert(!Basis(one+"所述 候选 指令 关联生成时间。").Any(),"spaced verb");
+        Assert(!Basis(mech+"所述转轴转动安装于所述固定座上，所述壳体内转动配合连接有所述转轴。").Any(),"mechanical collocations");
+        Assert(!Basis(mech+"所述固定座上固定连接有所述壳体。").Any(),"fixed relation");
+        Assert(!Basis(mech+"所述壳体的内壁上设置有所述固定座。").Any(),"possessive");
+        Assert(!Basis("1.一种方法，获取中间向量，所述中间向量用于计算目标数据。").Any(),"vector protected");
+        Assert(!Basis("1.一种方法，获取饱和度参数，根据所述饱和度参数确定颜色。").Any(),"compound and");
+        Assert(!Basis("1.一种方法，获取目标数据集，所述目标数据集用于训练。").Any(),"dataset exact");
+        Assert(Basis("1.一种方法，获取目标数据，基于所述目标数据集训练模型。").Any(t=>t.Severity==3&&t.Key=="所述目标数据集"&&t.Other!=null),"longer suffix uncertain");
+        Assert(Basis("1.一种方法，获取目标数据集，使用所述目标数据。").Any(t=>t.Severity==3),"shorter noun pending");
+        Assert(Basis("1.一种装置，包括第一支架和第二支架，所述支架与底座固定连接。").Any(t=>t.Severity==3),"number ambiguity");
+        Assert(Basis("1.一种装置，包括第一支架，所述第二支架与底座固定连接。").Any(t=>t.Severity==1),"different number missing");
+        Assert(Basis("1.一种方法，获取数据。\n2.根据权利要求1所述的方法，生成统计结果。\n3.根据权利要求1所述的方法，使用所述统计结果。").Any(t=>t.Detail.Contains("权3 → 权1")&&t.Other.Claim==2),"sibling separated");
+        Assert(Basis("1.一种方法，记录所述检测标识。\n2.根据权利要求1所述的方法，保存所述检测标识。").Count==2,"unresolved reference is not introduction");
+        Assert(!Basis("1.一种方法，获取数据。\n2.根据权利要求1所述的方法，得到目标结果，保存所述目标结果。").Any(),"same claim prior");
+        Assert(Basis("1.一种方法，获取数据。\n2.根据权利要求1所述的方法，保存所述目标结果，得到目标结果。").Any(t=>t.Key=="所述目标结果"),"later cannot supply");
+        var nested=Basis("1.一种方法，获取原始信号。\n2.根据权利要求1所述的方法，提取特征向量。\n3.根据权利要求1或2所述的方法，输出检测结果。\n4.根据权利要求3所述的方法，使用所述特征向量。");
+        Assert(nested.Count==1&&nested[0].Detail.Contains("权4 → 权3 → 权1")&&nested[0].Detail.Contains("权4 → 权3 → 权2"),"nested paths");
+        Assert(!Basis("1.一种设备，包括处理器，所述处理器被配置为执行指令。").Any(),"processor");
+        Assert(C("1.一种装置，所诉侧璧设有私服电机。").Items.Count(t=>t.Topic=="词库"&&t.Severity==0)==3,"new typo terms");
+        Assert(C("1.一种方法，将两数相等的对象等间距排布，读取等级等于1的约束值，进行等速移动。").Items.All(t=>t.Topic!="词库"),"negative contexts");
+        Assert(C("1.一种计算机程序产品，程序执行近似算法，检测厚度、薄膜和强度。").Items.All(t=>t.Topic!="词库"),"safe technical terms");
+        var custom=new Lexicon{Strong="自定义",Review="私服电机",Style="",Ignore="侧璧"};
+        ClaimTerms.Upgrade(custom);ClaimTerms.Upgrade(custom);
+        Assert(custom.Strong.Contains("自定义")&&!custom.Strong.Contains("私服电机")&&!custom.Strong.Contains("侧璧")&&custom.Strong.Split(new[]{"权力要求"},StringSplitOptions.None).Length==2,"safe claim dictionary upgrade");
+        Assert(C("1.一种方法，读取目标信号目标信号。").Items.Any(t=>t.Topic=="文字"&&t.Severity==3),"repeated phrase");
+        Assert(!Basis("1.一种装置，包括槽体和上盖，所述槽体上端设有凸缘，所述上盖卡设于所述凸缘外。").Any(),"orientation boundaries");
+        Assert(!Basis("1.一种装置，包括第一安装座、第二安装座和传动轴，所述第一安装座固定在所述传动轴上，所述第二安装座滑动套设于所述传动轴的外周。").Any(),"sliding sleeve");
+        Assert(!Basis("1.一种方法，获取多帧图像，将所述多帧图像输入预设模型，得到多个目标特征。").Any(),"input verb");
+        Assert(!Basis("1.一种方法，获取输入信号，根据所述输入信号确定检测结果。\n2.根据权利要求1所述的方法，所述根据所述输入信号确定检测结果，包括建立映射表。").Any(),"nested step");
+        Assert(!Basis("1.一种电子设备，包括处理器和存储器，所述存储器中存储有计算机程序，所述计算机程序被所述处理器执行时实现信号处理方法。").Any(),"execution");
+        var cfgFile=Path.Combine(Config.Folder,"rules-v1.json");
+        File.WriteAllText(cfgFile,@"{""Claims"":{""Strong"":""原词"",""Review"":""私服电机"",""Style"":"""",""Ignore"":""侧璧""},""Spec"":{""Strong"":""原文保留""}}");
+        var upgraded=Config.Load();
+        Assert(upgraded.Claims.Strong.Contains("原词")&&!upgraded.Claims.Strong.Contains("侧璧")&&upgraded.Spec.Strong=="原文保留","legacy config migration");
+        upgraded.Claims.Strong=upgraded.Claims.Strong.Replace("连扳","");upgraded.Save();
+        Assert(!Config.Load().Claims.Strong.Contains("连扳"),"delete after upgrade");
+        Assert(!Lexicon.Words(Config.Load().Claims.Strong).Contains("该") && !Lexicon.Words(Config.Load().Claims.Review).Contains("约"),"old deletions remain deleted");
+        Assert(Lexicon.Words(upgraded.Claims.Review).Contains("私服电机") && !Lexicon.Words(upgraded.Claims.Strong).Contains("私服电机"),"custom grade kept");
+        Assert(Lexicon.Default(true).List().SelectMany(x=>Lexicon.Words(x)).Distinct().Count()==231 && Lexicon.Default(false).List().SelectMany(x=>Lexicon.Words(x)).Distinct().Count()==204,"merged vocabulary totals");
+        Assert(S("例如，可选地采用私服电机。").Items.All(t=>t.Key!="私服电机"),"spec stays separate");
+    }
+
     static void SectionTests(string loc){
         var template=Environment.GetEnvironmentVariable("PATENT_TEMPLATE_TEST");
         if(!string.IsNullOrEmpty(template)){
@@ -120,7 +175,7 @@ public class Tests{
     }
     static bool GoodSections(Source s){
         var a=Review.Run(s,false,new Config());var b=Review.Run(s,true,new Config());
-        return a.Spec.Count==1&&a.Items.Count==2&&a.Items.Any(v=>v.Key=="发明人")&&a.AbstractLength==301&&a.Items.Any(v=>v.Key=="！")&&
+        return a.Spec.Count==1&&a.Items.Count(i=>i.Topic!="章节")==2&&a.Items.Count(i=>i.Topic=="章节"&&i.Summary.StartsWith("未识别章节"))==4&&a.Items.Any(v=>v.Key=="发明人")&&a.AbstractLength==301&&a.Items.Any(v=>v.Key=="！")&&
             b.Blocks.Count==2&&b.Blocks[1].Lines[0].InParagraph>0&&b.Items.Any(v=>v.Key=="该")&&b.Items.All(v=>v.P.HeaderKind==1);
     }
     static void Word(string loc){
